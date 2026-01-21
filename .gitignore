@@ -1,0 +1,15 @@
+# Dependency directories
+dist/
+frontend/node_modules
+build/
+venv/
+env/
+__pycache__/
+*.pyc
+
+# System files
+.DS_Store
+Thumbs.db
+
+# Environment variables (Safety)
+.env
