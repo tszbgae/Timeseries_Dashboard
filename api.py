@@ -15,6 +15,7 @@ from darts.models import (
     ARIMA
 )
 from darts.metrics import mape, rmse, mae
+from scipy.signal import savgol_filter
 
 app = Flask(__name__, static_folder='dist', static_url_path='')
 CORS(app, resources={r"/api/*": {"origins": "*"}})
@@ -57,6 +58,8 @@ def analyze_data():
         file = request.files['file']
         options = json.loads(request.form.get('options', '{}'))
         selected_columns = options.get('selectedColumns', [])
+        tsmode = options.get('mode')
+        print(tsmode)
 
         # 1. LOAD FULL DATAFRAME
         df = pd.read_csv(file)
@@ -310,7 +313,62 @@ def predict_data():
         import traceback
         traceback.print_exc()
         return jsonify({"error": str(e)}), 500
-    
+
+@app.route('/api/savgol', methods=['POST'])
+def savgol_analysis():
+    try:
+        req = request.json
+        full_data = req.get('data', [])
+        col = req.get('column')
+        window = int(req.get('window', 15))
+        poly = int(req.get('poly', 3))
+
+        if not full_data or not col:
+            return jsonify({"error": "Missing data"}), 400
+
+        df = pd.DataFrame(full_data)
+        
+        # Ensure column is numeric and fill NaNs
+        series = pd.to_numeric(df[col], errors='coerce').fillna(0)
+        
+        # --- SAVGOL CONSTRAINTS ---
+        # 1. Window length must be odd
+        if window % 2 == 0:
+            window += 1
+        
+        # 2. Poly order must be less than window length
+        if poly >= window:
+            poly = window - 1
+            
+        # Apply Filter
+        smoothed = savgol_filter(series, window_length=window, polyorder=poly)
+        
+        # Calculate Residuals
+        residuals = series - smoothed
+        
+        # Format for Recharts
+        result_data = []
+        indices = df.index.tolist()
+        
+        # Create a combined list of dicts
+        for i, idx_val in enumerate(indices):
+            result_data.append({
+                "index": i,
+                "Original": series.iloc[i],
+                "Smoothed": smoothed[i],
+                "Residual": residuals.iloc[i]
+            })
+
+        return jsonify({
+            "status": "success",
+            "data": result_data,
+            "adjusted_params": {"window": window, "poly": poly}
+        })
+
+    except Exception as e:
+        print(f"SAVGOL Error: {e}")
+        return jsonify({"error": str(e)}), 500
+
 if __name__ == '__main__':
     print("🚀 Server launching on http://127.0.0.1:5000")
     app.run(debug=True, port=5000)

@@ -30,7 +30,7 @@ interface PredictionMetrics {
 const HelpIcon: React.FC<{ text: string }> = ({ text }) => (
   <div className="group relative inline-block ml-2 cursor-help">
     <div className="bg-gray-200 text-gray-600 rounded-full w-5 h-5 flex items-center justify-center text-xs font-bold hover:bg-blue-100 hover:text-blue-600 transition-colors">?</div>
-    <div className="invisible group-hover:visible absolute bottom-[-2.5rem] left-1/2 transform -translate-x-1/2 mb-2 w-64 p-2 bg-slate-800 text-white text-xs rounded shadow-lg z-50 text-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+    <div className="invisible group-hover:visible absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 w-64 p-2 bg-slate-800 text-white text-xs rounded shadow-lg z-50 text-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
       {text}
       <div className="absolute top-full left-1/2 transform -translate-x-1/2 border-4 border-transparent border-t-slate-800"></div>
     </div>
@@ -58,7 +58,7 @@ const calculateCorrelation = (data: any[], key1: string, key2: string) => {
 
 // --- MAIN COMPONENT ---
 export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, onBack }) => {
-  const [activeView, setActiveView] = useState<'overview' | 'analysis' | 'scatter' | 'prediction'>('overview');
+  const [activeView, setActiveView] = useState<'overview' | 'analysis' | 'scatter' | 'prediction' | 'savgol'>('overview');
   const [isLoading, setIsLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
@@ -77,12 +77,18 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
   const [predFeatures, setPredFeatures] = useState<string[]>([]);
   const [predDateCol, setPredDateCol] = useState<string>('');
   const [predHorizon, setPredHorizon] = useState<number>(12);
-  const [predModel, setPredModel] = useState<string>('lightgbm'); // NEW: Model Selection
+  const [predModel, setPredModel] = useState<string>('lightgbm'); 
   const [predResult, setPredResult] = useState<{
     metrics: PredictionMetrics;
     validationData: any[];
     futureData: any[];
   } | null>(null);
+
+  // -- SAVGOL STATE --
+  const [savgolTarget, setSavgolTarget] = useState<string>('');
+  const [savgolWindow, setSavgolWindow] = useState<number>(15);
+  const [savgolPoly, setSavgolPoly] = useState<number>(3);
+  const [savgolResult, setSavgolResult] = useState<any[]>([]);
 
   const numericColumns = useMemo(() => {
     if (fullData.length === 0) return [];
@@ -96,8 +102,38 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
       if (!xVar) setXVar(numericColumns[0]);
       if (!yVar) setYVar(numericColumns[1]);
       if (!predTarget) setPredTarget(numericColumns[0]);
+      if (!savgolTarget) setSavgolTarget(numericColumns[0]);
     }
   }, [numericColumns]);
+
+  // --- SAVGOL EFFECT (Dynamic Update) ---
+  useEffect(() => {
+    if (activeView === 'savgol' && savgolTarget) {
+      const fetchSavgol = async () => {
+        // Debounce slightly or just fire (fire is fine for local)
+        try {
+          const response = await fetch('/api/savgol', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              data: fullData,
+              column: savgolTarget,
+              window: savgolWindow,
+              poly: savgolPoly
+            })
+          });
+          const json = await response.json();
+          if (json.status === 'success') {
+            setSavgolResult(json.data);
+          }
+        } catch (e) {
+          console.error("Savgol error", e);
+        }
+      };
+      fetchSavgol();
+    }
+  }, [activeView, savgolTarget, savgolWindow, savgolPoly, fullData]);
+
 
   // --- FILTERING & MATH ---
   const filteredData = useMemo(() => {
@@ -121,7 +157,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
   const handlePredict = async () => {
     setIsLoading(true);
     try {
-      const response = await fetch('http://localhost:5000/api/predict', {
+      const response = await fetch('/api/predict', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -130,7 +166,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
           featureColumns: predFeatures,
           dateColumn: predDateCol,
           horizon: predHorizon,
-          model: predModel // Sending the selected model
+          model: predModel 
         })
       });
       const json = await response.json();
@@ -165,7 +201,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
     }
     setIsLoading(true);
     try {
-      const response = await fetch('http://localhost:5000/api/decompose', {
+      const response = await fetch('/api/decompose', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ data: data, column: colName, period: 12 })
@@ -197,13 +233,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
         </div>
         
         <nav className="flex-1 p-4 overflow-y-auto whitespace-nowrap flex flex-col gap-2">
-          {['overview', 'analysis', 'scatter', 'prediction'].map(view => (
+          {['overview', 'analysis', 'savgol', 'scatter', 'prediction'].map(view => (
             <button 
               key={view} onClick={() => setActiveView(view as any)} 
               className={`w-full text-left px-4 py-3 rounded capitalize transition-all shrink-0 ${activeView === view ? 'bg-blue-600 shadow-lg' : 'hover:bg-slate-800 text-gray-300'}`}
             >
               {view === 'overview' && '📊 Overview'}
               {view === 'analysis' && '📉 Analysis'}
+              {view === 'savgol' && '〰️ SAVGOL'}
               {view === 'scatter' && '🔍 Scatter'}
               {view === 'prediction' && '🔮 Prediction'}
             </button>
@@ -273,31 +310,18 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
                     <div key={col} className="bg-white p-8 rounded-xl shadow-lg border border-gray-100">
                       <h2 className="text-2xl font-bold text-gray-800 mb-6 border-b pb-4">Analysis: <span className="text-blue-600">{col}</span></h2>
                       
-                      {/* Trend */}
                       <div className="mb-8">
-                        <div className="flex items-center mb-2">
-                            <h4 className="text-sm font-bold text-gray-500 uppercase">Trend</h4>
-                            <HelpIcon text="The long-term progression of the series, ignoring seasonal/random noise." />
-                        </div>
+                        <div className="flex items-center mb-2"><h4 className="text-sm font-bold text-gray-500 uppercase">Trend</h4><HelpIcon text="The long-term progression of the series, ignoring seasonal/random noise." /></div>
                         <div className="h-48"><ResponsiveContainer><LineChart data={chartData}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="index" hide/><YAxis/><Tooltip/><Line type="monotone" dataKey="Trend" stroke="#2563eb" strokeWidth={3} dot={false}/><Line type="monotone" dataKey="Observed" stroke="#e5e7eb" strokeWidth={1} dot={false}/></LineChart></ResponsiveContainer></div>
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                        {/* Seasonality */}
                         <div>
-                            <div className="flex items-center mb-2">
-                                <h4 className="text-sm font-bold text-gray-500 uppercase">Seasonality</h4>
-                                <HelpIcon text="Repeating patterns or cycles observed over regular intervals." />
-                            </div>
+                            <div className="flex items-center mb-2"><h4 className="text-sm font-bold text-gray-500 uppercase">Seasonality</h4><HelpIcon text="Repeating patterns or cycles observed over regular intervals." /></div>
                             <div className="h-40"><ResponsiveContainer><AreaChart data={chartData}><CartesianGrid strokeDasharray="3 3"/><YAxis/><Tooltip/><Area type="monotone" dataKey="Seasonal" stroke="#16a34a" fill="#dcfce7"/></AreaChart></ResponsiveContainer></div>
                         </div>
-                        
-                        {/* Residuals */}
                         <div>
-                            <div className="flex items-center mb-2">
-                                <h4 className="text-sm font-bold text-gray-500 uppercase">Residuals</h4>
-                                <HelpIcon text="Random fluctuations in the data that cannot be explained by trend or seasonality." />
-                            </div>
+                            <div className="flex items-center mb-2"><h4 className="text-sm font-bold text-gray-500 uppercase">Residuals</h4><HelpIcon text="Random fluctuations in the data that cannot be explained by trend or seasonality." /></div>
                             <div className="h-40"><ResponsiveContainer><AreaChart data={chartData}><CartesianGrid strokeDasharray="3 3"/><YAxis/><Tooltip/><Area type="step" dataKey="Residual" stroke="#dc2626" fill="#fee2e2"/></AreaChart></ResponsiveContainer></div>
                         </div>
                       </div>
@@ -308,7 +332,79 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
             </div>
           )}
 
-          {/* VIEW 3: SCATTER */}
+          {/* VIEW 3: SAVGOL (NEW) */}
+          {activeView === 'savgol' && (
+             <div className="animate-fade-in space-y-6">
+                <div className="bg-white p-6 rounded-lg shadow border border-gray-200">
+                    <h3 className="text-xl font-bold text-gray-700 mb-4">Savitzky-Golay Smoothing</h3>
+                    
+                    {/* Controls */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-8 items-end mb-6">
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Target Variable</label>
+                            <select className="w-full border p-2 rounded" value={savgolTarget} onChange={e => setSavgolTarget(e.target.value)}>
+                                {numericColumns.map(c => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Window Length: {savgolWindow}</label>
+                            <input 
+                                type="range" min="5" max="40" step="2" // Step 2 to keep it odd usually, though backend forces odd
+                                value={savgolWindow} onChange={e => setSavgolWindow(parseInt(e.target.value))}
+                                className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
+                            />
+                            <div className="flex justify-between text-xs text-gray-400 mt-1"><span>5</span><span>40</span></div>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Poly Order: {savgolPoly}</label>
+                            <input 
+                                type="range" min="2" max="10" step="1" 
+                                value={savgolPoly} onChange={e => setSavgolPoly(parseInt(e.target.value))}
+                                className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
+                            />
+                            <div className="flex justify-between text-xs text-gray-400 mt-1"><span>2</span><span>10</span></div>
+                        </div>
+                    </div>
+
+                    {/* Graph 1: Smoothed Overlay */}
+                    <div className="mb-8">
+                        <h4 className="font-bold text-gray-600 mb-2">Signal Smoothing</h4>
+                        <div className="h-72 border rounded bg-gray-50 p-2">
+                             <ResponsiveContainer>
+                                <LineChart data={savgolResult}>
+                                    <CartesianGrid strokeDasharray="3 3" />
+                                    <XAxis dataKey="index" />
+                                    <YAxis />
+                                    <Tooltip />
+                                    <Legend />
+                                    <Line type="monotone" dataKey="Original" stroke="#cbd5e1" strokeWidth={2} dot={false} />
+                                    <Line type="monotone" dataKey="Smoothed" stroke="#2563eb" strokeWidth={2} dot={false} />
+                                </LineChart>
+                             </ResponsiveContainer>
+                        </div>
+                    </div>
+
+                    {/* Graph 2: Residuals */}
+                    <div>
+                        <h4 className="font-bold text-gray-600 mb-2">Residuals (Noise)</h4>
+                        <div className="h-48 border rounded bg-gray-50 p-2">
+                             <ResponsiveContainer>
+                                <AreaChart data={savgolResult}>
+                                    <CartesianGrid strokeDasharray="3 3" />
+                                    <XAxis dataKey="index" />
+                                    <YAxis />
+                                    <Tooltip />
+                                    <Area type="monotone" dataKey="Residual" stroke="#ef4444" fill="#fee2e2" />
+                                </AreaChart>
+                             </ResponsiveContainer>
+                        </div>
+                    </div>
+
+                </div>
+             </div>
+          )}
+
+          {/* VIEW 4: SCATTER */}
           {activeView === 'scatter' && (
             <div className="animate-fade-in flex flex-col gap-6">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 h-[500px]">
@@ -419,7 +515,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
             </div>
           )}
 
-          {/* VIEW 4: PREDICTION */}
+          {/* VIEW 5: PREDICTION */}
           {activeView === 'prediction' && (
             <div className="animate-fade-in space-y-6">
               <div className="bg-white p-6 rounded-lg shadow border border-gray-200">
