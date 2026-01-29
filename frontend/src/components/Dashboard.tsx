@@ -26,6 +26,50 @@ interface PredictionMetrics {
   mae: number;
 }
 
+// --- ICONS (Minimalist Grayscale) ---
+const Icons = {
+  Overview: () => (
+    <svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+    </svg>
+  ),
+  ViewData: () => (
+    <svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+    </svg>
+  ),
+  Analysis: () => (
+    <svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" />
+    </svg>
+  ),
+  Savgol: () => (
+    <svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 12c2-4 4-5 6-2s4 5 6 2 4-2 4-2" />
+    </svg>
+  ),
+  Scatter: () => (
+    <svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+    </svg>
+  ),
+  Prediction: () => (
+    <svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+    </svg>
+  ),
+  ChevronLeft: () => (
+    <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+    </svg>
+  ),
+  ChevronRight: () => (
+    <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+    </svg>
+  )
+};
+
 // --- HELPER COMPONENTS ---
 const HelpIcon: React.FC<{ text: string }> = ({ text }) => (
   <div className="group relative inline-block ml-2 cursor-help">
@@ -58,7 +102,7 @@ const calculateCorrelation = (data: any[], key1: string, key2: string) => {
 
 // --- MAIN COMPONENT ---
 export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, onBack }) => {
-  const [activeView, setActiveView] = useState<'overview' | 'analysis' | 'scatter' | 'prediction' | 'savgol'>('overview');
+  const [activeView, setActiveView] = useState<'overview' | 'viewData' | 'analysis' | 'savgol' | 'scatter' | 'prediction'>('overview');
   const [isLoading, setIsLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
@@ -110,7 +154,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
   useEffect(() => {
     if (activeView === 'savgol' && savgolTarget) {
       const fetchSavgol = async () => {
-        // Debounce slightly or just fire (fire is fine for local)
         try {
           const response = await fetch('/api/savgol', {
             method: 'POST',
@@ -219,6 +262,15 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
     setSelectedIndices(indices);
   };
 
+  const menuItems = [
+    { id: 'overview', label: 'Overview', Icon: Icons.Overview },
+    { id: 'viewData', label: 'View Data', Icon: Icons.ViewData },
+    { id: 'analysis', label: 'Analysis', Icon: Icons.Analysis },
+    { id: 'savgol', label: 'SAVGOL', Icon: Icons.Savgol },
+    { id: 'scatter', label: 'Scatter', Icon: Icons.Scatter },
+    { id: 'prediction', label: 'Prediction', Icon: Icons.Prediction },
+  ];
+
   return (
     <div className="flex h-screen bg-gray-100 font-sans overflow-hidden">
       
@@ -233,16 +285,15 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
         </div>
         
         <nav className="flex-1 p-4 overflow-y-auto whitespace-nowrap flex flex-col gap-2">
-          {['overview', 'analysis', 'savgol', 'scatter', 'prediction'].map(view => (
+          {menuItems.map(({ id, label, Icon }) => (
             <button 
-              key={view} onClick={() => setActiveView(view as any)} 
-              className={`w-full text-left px-4 py-3 rounded capitalize transition-all shrink-0 ${activeView === view ? 'bg-blue-600 shadow-lg' : 'hover:bg-slate-800 text-gray-300'}`}
+              key={id} 
+              onClick={() => setActiveView(id as any)} 
+              className={`group w-full flex items-center gap-3 text-left px-4 py-3 rounded transition-all shrink-0 
+                ${activeView === id ? 'bg-blue-600 shadow-lg text-white' : 'hover:bg-slate-800 text-gray-300'}`}
             >
-              {view === 'overview' && '📊 Overview'}
-              {view === 'analysis' && '📉 Analysis'}
-              {view === 'savgol' && '〰️ SAVGOL'}
-              {view === 'scatter' && '🔍 Scatter'}
-              {view === 'prediction' && '🔮 Prediction'}
+              <Icon />
+              <span className="font-medium">{label}</span>
             </button>
           ))}
         </nav>
@@ -250,9 +301,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
         <div className="p-4 border-t border-slate-700 shrink-0">
           <button 
             onClick={onBack}
-            className="w-full flex items-center justify-center px-4 py-3 text-red-300 hover:bg-slate-800 hover:text-red-200 rounded transition-colors whitespace-nowrap"
+            className="w-full flex items-center justify-center gap-2 px-4 py-3 text-red-300 hover:bg-slate-800 hover:text-red-200 rounded transition-colors whitespace-nowrap"
           >
-            ← Return to Start
+            <span>←</span> Return to Start
           </button>
         </div>
       </aside>
@@ -261,10 +312,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
       <main className="flex-1 flex flex-col h-full overflow-hidden relative">
         
         <div className="bg-white border-b p-4 flex items-center shadow-sm z-10 shrink-0">
-          <button onClick={() => setSidebarOpen(!sidebarOpen)} className="p-2 hover:bg-gray-100 rounded text-gray-600 mr-4">
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" /></svg>
+          {/* CHANGED: Dynamic Toggle Icon */}
+          <button onClick={() => setSidebarOpen(!sidebarOpen)} className="p-2 hover:bg-gray-100 rounded text-gray-600 mr-4 transition-colors">
+            {sidebarOpen ? <Icons.ChevronLeft /> : <Icons.ChevronRight />}
           </button>
-          <h2 className="text-xl font-semibold text-gray-700 capitalize">{activeView} Dashboard</h2>
+          <h2 className="text-xl font-semibold text-gray-700 capitalize">{activeView.replace(/([A-Z])/g, ' $1').trim()} Dashboard</h2>
         </div>
 
         <div className="flex-1 p-8 overflow-y-auto scroll-smooth relative">
@@ -282,7 +334,41 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
             </div>
           )}
 
-          {/* VIEW 2: ANALYSIS */}
+          {/* VIEW 2: VIEW DATA */}
+          {activeView === 'viewData' && (
+            <div className="animate-fade-in bg-white rounded-lg shadow border border-gray-200 flex flex-col h-[calc(100vh-140px)]">
+              <div className="p-4 border-b bg-gray-50 flex justify-between items-center">
+                 <h3 className="font-bold text-gray-700">Dataset Preview ({fullData.length} Rows)</h3>
+                 <span className="text-xs text-gray-400 italic">Showing all available data points</span>
+              </div>
+              <div className="flex-1 overflow-auto">
+                <table className="min-w-full text-left text-sm whitespace-nowrap">
+                  <thead className="bg-gray-100 sticky top-0 z-10 shadow-sm">
+                    <tr>
+                      <th className="px-6 py-3 font-bold text-gray-600 border-b">#</th>
+                      {columns.map(col => (
+                        <th key={col} className="px-6 py-3 font-bold text-gray-600 border-b">{col}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {fullData.map((row, idx) => (
+                      <tr key={idx} className="hover:bg-blue-50 transition-colors">
+                        <td className="px-6 py-3 text-gray-400 font-mono text-xs border-r">{idx + 1}</td>
+                        {columns.map(col => (
+                          <td key={`${idx}-${col}`} className="px-6 py-3 text-gray-700">
+                            {row[col] !== null && row[col] !== undefined ? row[col].toString() : <span className="text-red-300 italic">null</span>}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* VIEW 3: ANALYSIS */}
           {activeView === 'analysis' && (
             <div className="animate-fade-in space-y-8">
               <div className="bg-white rounded-lg shadow border overflow-hidden">
@@ -332,7 +418,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
             </div>
           )}
 
-          {/* VIEW 3: SAVGOL (NEW) */}
+          {/* VIEW 4: SAVGOL */}
           {activeView === 'savgol' && (
              <div className="animate-fade-in space-y-6">
                 <div className="bg-white p-6 rounded-lg shadow border border-gray-200">
@@ -349,7 +435,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
                         <div>
                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Window Length: {savgolWindow}</label>
                             <input 
-                                type="range" min="5" max="40" step="2" // Step 2 to keep it odd usually, though backend forces odd
+                                type="range" min="5" max="40" step="2"
                                 value={savgolWindow} onChange={e => setSavgolWindow(parseInt(e.target.value))}
                                 className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
                             />
@@ -404,7 +490,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
              </div>
           )}
 
-          {/* VIEW 4: SCATTER */}
+          {/* VIEW 5: SCATTER */}
           {activeView === 'scatter' && (
             <div className="animate-fade-in flex flex-col gap-6">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 h-[500px]">
@@ -446,7 +532,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
                             {numericColumns.map(c => (
                               <th 
                                 key={c} 
-                                title={c} /* <-- HOVER TEXT ADDED HERE */
+                                title={c} 
                                 className="p-1 truncate max-w-[50px] cursor-help hover:bg-gray-100 transition-colors"
                               >
                                 {c}
@@ -458,7 +544,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
                           {correlationMatrix.map(row => (
                             <tr key={row.name}>
                               <td 
-                                title={row.name} /* <-- HOVER TEXT ADDED HERE */
+                                title={row.name} 
                                 className="font-bold p-1 truncate max-w-[80px] cursor-help hover:bg-gray-100 transition-colors"
                               >
                                 {row.name}
@@ -469,7 +555,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
                                 return (
                                   <td 
                                     key={col} 
-                                    title={`${row.name} vs ${col}: ${val}`} /* Bonus: value on hover */
+                                    title={`${row.name} vs ${col}: ${val}`}
                                     style={{ backgroundColor: bg }} 
                                     className="p-2 text-center border border-white"
                                   >
@@ -515,7 +601,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
             </div>
           )}
 
-          {/* VIEW 5: PREDICTION */}
+          {/* VIEW 6: PREDICTION */}
           {activeView === 'prediction' && (
             <div className="animate-fade-in space-y-6">
               <div className="bg-white p-6 rounded-lg shadow border border-gray-200">
