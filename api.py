@@ -369,6 +369,55 @@ def savgol_analysis():
         print(f"SAVGOL Error: {e}")
         return jsonify({"error": str(e)}), 500
 
+@app.route('/api/savgol/export', methods=['POST'])
+def savgol_export():
+    try:
+        req = request.json
+        full_data = req.get('data', [])
+        col = req.get('column')
+        window = int(req.get('window', 15))
+        poly = int(req.get('poly', 3))
+
+        if not full_data or not col:
+            return jsonify({"error": "Missing data"}), 400
+
+        df = pd.DataFrame(full_data)
+        
+        # 1. Prepare Series
+        series = pd.to_numeric(df[col], errors='coerce').fillna(0)
+        
+        # 2. Constraints (Odd Window, Poly < Window)
+        if window % 2 == 0: window += 1
+        if poly >= window: poly = window - 1
+            
+        # 3. Calculate
+        smoothed = savgol_filter(series, window_length=window, polyorder=poly)
+        residuals = series - smoothed
+        
+        # 4. Create New Column Names
+        smooth_name = f"{col}_svsmooth_{window}_{poly}"
+        resid_name = f"{col}_svresidual_{window}_{poly}"
+        
+        # 5. Append to DataFrame
+        df[smooth_name] = smoothed
+        df[resid_name] = residuals
+        
+        # 6. Return the UPDATED dataset
+        # We return the full data so the frontend can replace its current state
+        new_full_data = df.to_dict(orient='records')
+        new_columns = df.columns.tolist()
+
+        return jsonify({
+            "status": "success",
+            "message": f"Created columns: {smooth_name}, {resid_name}",
+            "data": new_full_data,
+            "columns": new_columns
+        })
+
+    except Exception as e:
+        print(f"SAVGOL EXPORT Error: {e}")
+        return jsonify({"error": str(e)}), 500
+    
 if __name__ == '__main__':
     print("🚀 Server launching on http://127.0.0.1:5000")
     app.run(debug=True, port=5000)
