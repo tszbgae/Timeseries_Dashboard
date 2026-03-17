@@ -417,7 +417,123 @@ def savgol_export():
     except Exception as e:
         print(f"SAVGOL EXPORT Error: {e}")
         return jsonify({"error": str(e)}), 500
-    
+
+# --- ADD THIS TO YOUR ROUTES IN api.py ---
+
+@app.route('/api/decomposition/analyze', methods=['POST'])
+def decomposition_analyze():
+    try:
+        req = request.json
+        full_data = req.get('data', [])
+        col = req.get('column')
+        method = req.get('method', 'savgol')
+        outlier_method = req.get('outlierMethod', 'none')
+
+        if not full_data or not col:
+            return jsonify({"error": "Missing data"}), 400
+
+        df = pd.DataFrame(full_data)
+        series = pd.to_numeric(df[col], errors='coerce').fillna(0)
+        
+        # 1. APPLY SMOOTHING
+        if method == 'savgol':
+            window = int(req.get('savgolWindow', 15))
+            poly = int(req.get('savgolPoly', 3))
+            if window % 2 == 0: window += 1
+            if poly >= window: poly = window - 1
+            smoothed = pd.Series(savgol_filter(series, window_length=window, polyorder=poly))
+        else: # Moving Average
+            ma_offset = int(req.get('maOffset', 0))
+            ma_size = int(req.get('maSize', 10))
+            if ma_size <= 1:
+                smoothed = series.copy()
+            else:
+                # Calculate centered MA, then shift by the offset
+                smoothed = series.rolling(window=ma_size, min_periods=1, center=True).mean()
+                if ma_offset != 0:
+                    smoothed = smoothed.shift(ma_offset).fillna(method='bfill').fillna(method='ffill')
+
+        # 2. CALCULATE RESIDUALS
+        residuals = series - smoothed
+
+        # 3. OUTLIER DETECTION (On Residuals)
+        is_outlier = np.zeros(len(series), dtype=bool)
+        if outlier_method == 'zscore':
+            z = (residuals - residuals.mean()) / residuals.std()
+            is_outlier = np.abs(z) > 3
+        elif outlier_method == 'iqr':
+            q1 = residuals.quantile(0.25)
+            q3 = residuals.quantile(0.75)
+            iqr = q3 - q1
+            is_outlier = (residuals < q1 - 1.5 * iqr) | (residuals > q3 + 1.5 * iqr)
+        elif outlier_method == 'mad':
+            med = residuals.median()
+            mad = np.median(np.abs(residuals - med))
+            if mad == 0: mad = 1e-6
+            is_outlier = np.abs(residuals - med) > 3 * mad
+
+        # 4. FORMAT OUTPUT
+        result_data = []
+        for i in range(len(series)):
+            result_data.append({
+                "index": i,
+                "Original": float(series.iloc[i]),
+                "Smoothed": float(smoothed.iloc[i]),
+                "Residual": float(residuals.iloc[i]),
+                "is_outlier": bool(is_outlier[i])
+            })
+
+        return jsonify({"status": "success", "data": result_data})
+
+    except Exception as e:
+        print(f"Decomposition Error: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route('/api/decomposition/export', methods=['POST'])
+def decomposition_export():
+    try:
+        req = request.json
+        full_data = req.get('data', [])
+        col = req.get('column')
+        method = req.get('method', 'savgol')
+
+        df = pd.DataFrame(full_data)
+        series = pd.to_numeric(df[col], errors='coerce').fillna(0)
+        
+        if method == 'savgol':
+            window = int(req.get('savgolWindow', 15))
+            poly = int(req.get('savgolPoly', 3))
+            if window % 2 == 0: window += 1
+            if poly >= window: poly = window - 1
+            smoothed = savgol_filter(series, window_length=window, polyorder=poly)
+            label = f"sg_{window}_{poly}"
+        else:
+            ma_offset = int(req.get('maOffset', 0))
+            ma_size = int(req.get('maSize', 10))
+            if ma_size <= 1:
+                smoothed = series.copy()
+            else:
+                s_temp = series.rolling(window=ma_size, min_periods=1, center=True).mean()
+                if ma_offset != 0:
+                    s_temp = s_temp.shift(ma_offset).fillna(method='bfill').fillna(method='ffill')
+                smoothed = s_temp.values
+            label = f"ma_{ma_size}_off{ma_offset}"
+
+        residuals = series - smoothed
+        smooth_name = f"{col}_smooth_{label}"
+        resid_name = f"{col}_resid_{label}"
+        
+        df[smooth_name] = smoothed
+        df[resid_name] = residuals
+
+        return jsonify({
+            "status": "success",
+            "data": df.to_dict(orient='records'),
+            "columns": df.columns.tolist()
+        })
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500    
 if __name__ == '__main__':
     print("🚀 Server launching on http://127.0.0.1:5000")
     app.run(debug=True, port=5000)

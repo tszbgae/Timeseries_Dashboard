@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Legend, ReferenceLine 
+  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Legend, ReferenceLine, 
+  ComposedChart, Scatter // <-- Added ComposedChart & Scatter for outliers
 } from 'recharts';
 import Plot from 'react-plotly.js';
 import type { PlotSelectionEvent } from 'plotly.js';
@@ -31,7 +32,7 @@ const Icons = {
   Overview: () => (<svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>),
   ViewData: () => (<svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>),
   Analysis: () => (<svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" /></svg>),
-  Savgol: () => (<svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 12c2-4 4-5 6-2s4 5 6 2 4-2 4-2" /></svg>),
+  Decomposition: () => (<svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 12c2-4 4-5 6-2s4 5 6 2 4-2 4-2" /></svg>),
   Scatter: () => (<svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>),
   Prediction: () => (<svg className="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>),
   ChevronLeft: () => (<svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>),
@@ -69,11 +70,10 @@ const calculateCorrelation = (data: any[], key1: string, key2: string) => {
 
 // --- MAIN COMPONENT ---
 export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, onBack }) => {
-  const [activeView, setActiveView] = useState<'overview' | 'viewData' | 'analysis' | 'savgol' | 'scatter' | 'prediction'>('overview');
+  const [activeView, setActiveView] = useState<'overview' | 'viewData' | 'decomposition' | 'scatter' | 'prediction'>('overview');
   const [isLoading, setIsLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
-  // --- STATE FOR DATA MANAGEMENT ---
   const [localFullData, setLocalFullData] = useState<any[]>(fullData);
   const [localColumns, setLocalColumns] = useState<string[]>(columns);
 
@@ -81,11 +81,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
     setLocalFullData(fullData);
     setLocalColumns(columns);
   }, [fullData, columns]);
-
-  // -- Analysis State (OLD) --
-  const [accordionOpen, setAccordionOpen] = useState(true);
-  const [selectedAnalysisVars, setSelectedAnalysisVars] = useState<Record<string, boolean>>({});
-  const [analysisResults, setAnalysisResults] = useState<Record<string, DecompositionResult>>({});
 
   // -- Scatter State --
   const [xVar, setXVar] = useState<string>('');
@@ -100,11 +95,18 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
   const [predModel, setPredModel] = useState<string>('lightgbm'); 
   const [predResult, setPredResult] = useState<{ metrics: PredictionMetrics; validationData: any[]; futureData: any[]; } | null>(null);
 
-  // -- SAVGOL STATE --
-  const [savgolTarget, setSavgolTarget] = useState<string>('');
+  // -- DECOMPOSITION STATE --
+  const [decompTarget, setDecompTarget] = useState<string>('');
+  const [decompMethod, setDecompMethod] = useState<'savgol' | 'ma'>('savgol');
+  const [outlierMethod, setOutlierMethod] = useState<'none' | 'zscore' | 'iqr' | 'mad'>('none');
+  
   const [savgolWindow, setSavgolWindow] = useState<number>(15);
   const [savgolPoly, setSavgolPoly] = useState<number>(3);
-  const [savgolResult, setSavgolResult] = useState<any[]>([]);
+  
+  const [maOffset, setMaOffset] = useState<number>(0);
+  const [maSize, setMaSize] = useState<number>(10);
+  
+  const [decompResult, setDecompResult] = useState<any[]>([]);
 
   const numericColumns = useMemo(() => {
     if (localFullData.length === 0) return [];
@@ -118,35 +120,25 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
       if (!xVar) setXVar(numericColumns[0]);
       if (!yVar) setYVar(numericColumns[1]);
       if (!predTarget) setPredTarget(numericColumns[0]);
-      if (!savgolTarget) setSavgolTarget(numericColumns[0]);
+      if (!decompTarget) setDecompTarget(numericColumns[0]);
     }
   }, [numericColumns]);
 
   // --- DOWNLOAD CSV HANDLER ---
   const handleDownloadCSV = () => {
     if (!localFullData.length) return;
-    
-    // 1. Get headers
     const headers = Object.keys(localFullData[0]);
-    
-    // 2. Convert to CSV string
     const csvRows = [];
-    csvRows.push(headers.join(',')); // Header row
-    
+    csvRows.push(headers.join(',')); 
     for (const row of localFullData) {
       const values = headers.map(header => {
         const val = row[header];
-        // Handle strings with commas or nulls
         const escaped = ('' + (val ?? '')).replace(/"/g, '""');
         return `"${escaped}"`;
       });
       csvRows.push(values.join(','));
     }
-    
-    const csvString = csvRows.join('\n');
-    
-    // 3. Trigger Download
-    const blob = new Blob([csvString], { type: 'text/csv' });
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -157,31 +149,44 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
     URL.revokeObjectURL(url);
   };
 
-  // --- SAVGOL EFFECTS ---
+  // --- DECOMPOSITION EFFECT ---
   useEffect(() => {
-    if (activeView === 'savgol' && savgolTarget) {
-      const fetchSavgol = async () => {
+    if (activeView === 'decomposition' && decompTarget) {
+      const fetchDecomp = async () => {
         try {
-          const response = await fetch('/api/savgol', {
+          const response = await fetch('/api/decomposition/analyze', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ data: localFullData, column: savgolTarget, window: savgolWindow, poly: savgolPoly })
+            body: JSON.stringify({ 
+                data: localFullData, 
+                column: decompTarget, 
+                method: decompMethod,
+                outlierMethod: outlierMethod,
+                savgolWindow, savgolPoly, 
+                maOffset, maSize 
+            })
           });
           const json = await response.json();
-          if (json.status === 'success') { setSavgolResult(json.data); }
-        } catch (e) { console.error("Savgol error", e); }
+          if (json.status === 'success') { setDecompResult(json.data); }
+        } catch (e) { console.error("Decomp error", e); }
       };
-      fetchSavgol();
+      fetchDecomp();
     }
-  }, [activeView, savgolTarget, savgolWindow, savgolPoly, localFullData]);
+  }, [activeView, decompTarget, decompMethod, outlierMethod, savgolWindow, savgolPoly, maOffset, maSize, localFullData]);
 
-  const handleSavgolExport = async () => {
+  const handleDecompExport = async () => {
     setIsLoading(true);
     try {
-      const response = await fetch('/api/savgol/export', {
+      const response = await fetch('/api/decomposition/export', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data: localFullData, column: savgolTarget, window: savgolWindow, poly: savgolPoly })
+        body: JSON.stringify({ 
+            data: localFullData, 
+            column: decompTarget, 
+            method: decompMethod,
+            savgolWindow, savgolPoly, 
+            maOffset, maSize 
+        })
       });
       const json = await response.json();
       if (json.status === 'success') {
@@ -197,6 +202,21 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
     const indexSet = new Set(selectedIndices);
     return localFullData.filter((_, i) => indexSet.has(i));
   }, [localFullData, selectedIndices]);
+
+  // Derived outlier dataset for the table
+  const outlierData = useMemo(() => {
+    if (!decompResult.length) return [];
+    const outlierIndices = new Set(decompResult.filter(d => d.is_outlier).map(d => d.index));
+    return localFullData.filter((_, i) => outlierIndices.has(i));
+  }, [decompResult, localFullData]);
+
+  // Add a specific field to force scatter dots to only render on outliers
+  const graphDataWithOutliers = useMemo(() => {
+      return decompResult.map(d => ({
+          ...d,
+          OutlierVal: d.is_outlier ? d.Original : null
+      }));
+  }, [decompResult]);
 
   const correlationMatrix = useMemo(() => {
     if (filteredData.length < 2) return [];
@@ -215,38 +235,15 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
       const response = await fetch('/api/predict', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          data: localFullData, targetColumn: predTarget, featureColumns: predFeatures, dateColumn: predDateCol, horizon: predHorizon, model: predModel 
-        })
+        body: JSON.stringify({ data: localFullData, targetColumn: predTarget, featureColumns: predFeatures, dateColumn: predDateCol, horizon: predHorizon, model: predModel })
       });
       const json = await response.json();
-      if (json.status === 'success') {
-        setPredResult({ metrics: json.metrics, validationData: json.validation_data, futureData: json.future_data });
-      } else { alert("Prediction failed: " + json.error); }
+      if (json.status === 'success') { setPredResult({ metrics: json.metrics, validationData: json.validation_data, futureData: json.future_data }); } 
+      else { alert("Prediction failed: " + json.error); }
     } catch (e) { console.error(e); alert("Error connecting to prediction engine"); } finally { setIsLoading(false); }
   };
 
   const handleClearPrediction = () => { setPredResult(null); setPredFeatures([]); };
-
-  const toggleAnalysisVar = async (colName: string) => {
-    const isNowSelected = !selectedAnalysisVars[colName];
-    setSelectedAnalysisVars(prev => ({ ...prev, [colName]: isNowSelected }));
-    if (!isNowSelected) {
-      setAnalysisResults(prev => { const c = { ...prev }; delete c[colName]; return c; });
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const response = await fetch('/api/decompose', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data: data, column: colName, period: 12 })
-      });
-      const json = await response.json();
-      if (json.status === 'success') setAnalysisResults(prev => ({ ...prev, [colName]: json.results }));
-    } catch (err) { console.error(err); } finally { setIsLoading(false); }
-  };
-
   const handleSelection = (event: Readonly<PlotSelectionEvent>) => {
     if (!event || !event.points || event.points.length === 0) { setSelectedIndices([]); return; }
     const indices = event.points.map(p => p.pointIndex ?? p.pointNumber);
@@ -256,9 +253,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
   const menuItems = [
     { id: 'overview', label: 'Overview', Icon: Icons.Overview },
     { id: 'viewData', label: 'View Data', Icon: Icons.ViewData },
-    // { id: 'analysis', label: 'Analysis', Icon: Icons.Analysis }, // OLD ANALYSIS COMMENTED OUT
-    { id: 'savgol', label: 'SAVGOL', Icon: Icons.Savgol },
-    { id: 'scatter', label: 'Analysis', Icon: Icons.Scatter }, // RENAMED TO ANALYSIS
+    { id: 'decomposition', label: 'Decomposition', Icon: Icons.Decomposition },
+    { id: 'scatter', label: 'Analysis', Icon: Icons.Scatter }, 
     { id: 'prediction', label: 'Prediction', Icon: Icons.Prediction },
   ];
 
@@ -309,11 +305,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
               <div className="p-4 border-b bg-gray-50 flex justify-between items-center">
                  <div className="flex items-center gap-4">
                     <h3 className="font-bold text-gray-700">Dataset Preview ({localFullData.length} Rows)</h3>
-                    {/* NEW DOWNLOAD BUTTON */}
-                    <button 
-                      onClick={handleDownloadCSV}
-                      className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold py-1 px-3 rounded shadow transition-colors flex items-center gap-2"
-                    >
+                    <button onClick={handleDownloadCSV} className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold py-1 px-3 rounded shadow transition-colors flex items-center gap-2">
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
                       Download CSV
                     </button>
@@ -325,9 +317,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
                   <thead className="bg-gray-100 sticky top-0 z-10 shadow-sm">
                     <tr>
                       <th className="px-6 py-3 font-bold text-gray-600 border-b">#</th>
-                      {localColumns.map(col => (
-                        <th key={col} className="px-6 py-3 font-bold text-gray-600 border-b">{col}</th>
-                      ))}
+                      {localColumns.map(col => <th key={col} className="px-6 py-3 font-bold text-gray-600 border-b">{col}</th>)}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
@@ -347,37 +337,153 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
             </div>
           )}
 
-          {/* OLD VIEW 3: ANALYSIS (COMMENTED OUT) */}
-          {/* {activeView === 'analysis' && (
-            <div className="animate-fade-in space-y-8">
-              ... (Old Decomposition Code) ...
-            </div>
-          )}
-          */}
-
-          {/* VIEW 4: SAVGOL */}
-          {activeView === 'savgol' && (
+          {/* VIEW 3: DECOMPOSITION */}
+          {activeView === 'decomposition' && (
              <div className="animate-fade-in space-y-6">
                 <div className="bg-white p-6 rounded-lg shadow border border-gray-200">
                     <div className="flex justify-between items-center mb-4">
-                        <h3 className="text-xl font-bold text-gray-700">Savitzky-Golay Smoothing</h3>
-                        <button onClick={handleSavgolExport} className="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded shadow flex items-center gap-2 transition-transform active:scale-95">
+                        <h3 className="text-xl font-bold text-gray-700">Decomposition & Outliers</h3>
+                        <button onClick={handleDecompExport} className="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded shadow flex items-center gap-2 transition-transform active:scale-95">
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
                             Live Export
                         </button>
                     </div>
+
+                    {/* Controls Row 1 */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-8 items-end mb-6">
-                        <div><label className="block text-xs font-bold text-gray-500 uppercase mb-1">Target Variable</label><select className="w-full border p-2 rounded" value={savgolTarget} onChange={e => setSavgolTarget(e.target.value)}>{numericColumns.map(c => <option key={c} value={c}>{c}</option>)}</select></div>
-                        <div><label className="block text-xs font-bold text-gray-500 uppercase mb-1">Window Length: {savgolWindow}</label><input type="range" min="5" max="40" step="2" value={savgolWindow} onChange={e => setSavgolWindow(parseInt(e.target.value))} className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer" /><div className="flex justify-between text-xs text-gray-400 mt-1"><span>5</span><span>40</span></div></div>
-                        <div><label className="block text-xs font-bold text-gray-500 uppercase mb-1">Poly Order: {savgolPoly}</label><input type="range" min="2" max="10" step="1" value={savgolPoly} onChange={e => setSavgolPoly(parseInt(e.target.value))} className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer" /><div className="flex justify-between text-xs text-gray-400 mt-1"><span>2</span><span>10</span></div></div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Target Variable</label>
+                            <select className="w-full border p-2 rounded bg-white" value={decompTarget} onChange={e => setDecompTarget(e.target.value)}>
+                                {numericColumns.map(c => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Decomposition Method</label>
+                            <select className="w-full border p-2 rounded bg-white" value={decompMethod} onChange={e => setDecompMethod(e.target.value as 'savgol' | 'ma')}>
+                                <option value="savgol">Savitzky-Golay Smoothing</option>
+                                <option value="ma">Moving Average</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Outlier Technique</label>
+                            <select className="w-full border p-2 rounded bg-white" value={outlierMethod} onChange={e => setOutlierMethod(e.target.value as any)}>
+                                <option value="none">None</option>
+                                <option value="zscore">Z-Score {'>'} 3σ</option>
+                                <option value="iqr">Interquartile Range (IQR)</option>
+                                <option value="mad">Median Absolute Deviation (MAD)</option>
+                            </select>
+                        </div>
                     </div>
-                    <div className="mb-8"><h4 className="font-bold text-gray-600 mb-2">Signal Smoothing</h4><div className="h-72 border rounded bg-gray-50 p-2"><ResponsiveContainer><LineChart data={savgolResult}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="index" /><YAxis /><Tooltip /><Legend /><Line type="monotone" dataKey="Original" stroke="#cbd5e1" strokeWidth={2} dot={false} /><Line type="monotone" dataKey="Smoothed" stroke="#2563eb" strokeWidth={2} dot={false} /></LineChart></ResponsiveContainer></div></div>
-                    <div><h4 className="font-bold text-gray-600 mb-2">Residuals (Noise)</h4><div className="h-48 border rounded bg-gray-50 p-2"><ResponsiveContainer><AreaChart data={savgolResult}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="index" /><YAxis /><Tooltip /><Area type="monotone" dataKey="Residual" stroke="#ef4444" fill="#fee2e2" /></AreaChart></ResponsiveContainer></div></div>
+
+                    {/* Controls Row 2 (Dynamic) */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-end mb-6">
+                        {decompMethod === 'savgol' ? (
+                            <>
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Window Length: {savgolWindow}</label>
+                                    <input type="range" min="5" max="40" step="2" value={savgolWindow} onChange={e => setSavgolWindow(parseInt(e.target.value))} className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer" />
+                                    <div className="flex justify-between text-xs text-gray-400 mt-1"><span>5</span><span>40</span></div>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Poly Order: {savgolPoly}</label>
+                                    <input type="range" min="2" max="10" step="1" value={savgolPoly} onChange={e => setSavgolPoly(parseInt(e.target.value))} className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer" />
+                                    <div className="flex justify-between text-xs text-gray-400 mt-1"><span>2</span><span>10</span></div>
+                                </div>
+                            </>
+                        ) : (
+                            <>
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Window Offset: {maOffset}</label>
+                                    <input type="range" min="-30" max="30" step="1" value={maOffset} onChange={e => setMaOffset(parseInt(e.target.value))} className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer" />
+                                    <div className="flex justify-between text-xs text-gray-400 mt-1"><span>-30 (Backward)</span><span>0 (Centered)</span><span>+30 (Forward)</span></div>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Window Size: {maSize}</label>
+                                    <input type="range" min="0" max="60" step="1" value={maSize} onChange={e => setMaSize(parseInt(e.target.value))} className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer" />
+                                    <div className="flex justify-between text-xs text-gray-400 mt-1"><span>0</span><span>60</span></div>
+                                </div>
+                            </>
+                        )}
+                    </div>
+
+                    {/* Graph 1: Smoothed Overlay + Outliers */}
+                    <div className="mb-8">
+                        <h4 className="font-bold text-gray-600 mb-2">Signal Smoothing</h4>
+                        <div className="h-72 border rounded bg-gray-50 p-2">
+                             <ResponsiveContainer>
+                                <ComposedChart data={graphDataWithOutliers}>
+                                    <CartesianGrid strokeDasharray="3 3" />
+                                    <XAxis dataKey="index" />
+                                    <YAxis />
+                                    <Tooltip />
+                                    <Legend />
+                                    <Line type="monotone" dataKey="Original" stroke="#cbd5e1" strokeWidth={2} dot={false} />
+                                    <Line type="monotone" dataKey="Smoothed" stroke="#2563eb" strokeWidth={2} dot={false} />
+                                    <Scatter dataKey="OutlierVal" name="Outliers" fill="#ef4444" />
+                                </ComposedChart>
+                             </ResponsiveContainer>
+                        </div>
+                    </div>
+
+                    {/* Graph 2: Residuals */}
+                    <div className="mb-8">
+                        <h4 className="font-bold text-gray-600 mb-2">Residuals (Noise)</h4>
+                        <div className="h-48 border rounded bg-gray-50 p-2">
+                             <ResponsiveContainer>
+                                <AreaChart data={decompResult}>
+                                    <CartesianGrid strokeDasharray="3 3" />
+                                    <XAxis dataKey="index" />
+                                    <YAxis />
+                                    <Tooltip />
+                                    <Area type="monotone" dataKey="Residual" stroke="#64748b" fill="#f1f5f9" />
+                                </AreaChart>
+                             </ResponsiveContainer>
+                        </div>
+                    </div>
+
+                    {/* Outlier Data Table */}
+                    {outlierMethod !== 'none' && (
+                        <div>
+                            <div className="flex justify-between items-center mb-2">
+                                <h4 className="font-bold text-gray-600">Identified Outliers ({outlierData.length})</h4>
+                            </div>
+                            <div className="border rounded bg-white max-h-64 overflow-auto shadow-inner">
+                                <table className="min-w-full text-left text-sm whitespace-nowrap">
+                                  <thead className="bg-gray-100 sticky top-0 z-10 shadow-sm">
+                                    <tr>
+                                      <th className="px-4 py-2 font-bold text-gray-600 border-b">Index</th>
+                                      {localColumns.map(col => <th key={col} className="px-4 py-2 font-bold text-gray-600 border-b">{col}</th>)}
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-gray-100">
+                                    {outlierData.length > 0 ? (
+                                        outlierData.map((row, idx) => {
+                                            // Find the original global index for accuracy
+                                            const originalIndex = localFullData.indexOf(row);
+                                            return (
+                                              <tr key={idx} className="hover:bg-red-50 transition-colors">
+                                                <td className="px-4 py-2 text-red-500 font-bold border-r">{originalIndex + 1}</td>
+                                                {localColumns.map(col => (
+                                                  <td key={`${idx}-${col}`} className="px-4 py-2 text-gray-700">
+                                                    {row[col] !== null && row[col] !== undefined ? row[col].toString() : <span className="text-red-300 italic">null</span>}
+                                                  </td>
+                                                ))}
+                                              </tr>
+                                            )
+                                        })
+                                    ) : (
+                                        <tr><td colSpan={localColumns.length + 1} className="p-4 text-center text-gray-400 italic">No outliers detected with the current settings.</td></tr>
+                                    )}
+                                  </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
                 </div>
              </div>
           )}
 
-          {/* VIEW 5: SCATTER (RENAMED TO ANALYSIS IN UI) */}
+          {/* VIEW 4: SCATTER (RENAMED ANALYSIS) */}
           {activeView === 'scatter' && (
             <div className="animate-fade-in flex flex-col gap-6">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 h-[500px]">
@@ -404,7 +510,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, fullData, columns, o
             </div>
           )}
 
-          {/* VIEW 6: PREDICTION */}
+          {/* VIEW 5: PREDICTION */}
           {activeView === 'prediction' && (
             <div className="animate-fade-in space-y-6">
               <div className="bg-white p-6 rounded-lg shadow border border-gray-200">
