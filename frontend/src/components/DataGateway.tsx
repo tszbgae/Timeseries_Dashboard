@@ -1,10 +1,12 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { useDropzone } from 'react-dropzone';
 import Papa from 'papaparse';
+import { 
+  LineChart, Line, BarChart, Bar, ResponsiveContainer, Tooltip, YAxis 
+} from 'recharts';
 
 // --- Types ---
 
-// CHANGED: Domain specific modes
 type AnalysisMode = 'Financial' | 'Maintenance' | 'Environmental'; 
 type DataType = 'Float' | 'Integer' | 'String' | 'Date';
 type NanStrategy = 'drop' | 'fill';
@@ -117,11 +119,14 @@ const calculateStats = (values: any[], type: DataType) => {
 
 export const DataGateway: React.FC<Props> = ({ onAnalyze }) => {
   const [file, setFile] = useState<File | null>(null);
-  const [mode, setMode] = useState<AnalysisMode>('Financial'); // Changed default
+  const [mode, setMode] = useState<AnalysisMode>('Financial'); 
   const [nanStrategy, setNanStrategy] = useState<NanStrategy>('drop');
   const [columns, setColumns] = useState<ColumnProfile[]>([]);
   const [rawData, setRawData] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  
+  // NEW: Track which column preview is currently expanded
+  const [previewCol, setPreviewCol] = useState<string | null>(null);
 
   const onDrop = useCallback((acceptedFiles: File[]) => {
     const uploadedFile = acceptedFiles[0];
@@ -161,13 +166,11 @@ export const DataGateway: React.FC<Props> = ({ onAnalyze }) => {
     setColumns(updated);
   };
 
-  // NEW: Toggle All Handler
   const toggleAll = (checked: boolean) => {
     const updated = columns.map(col => ({ ...col, isSelected: checked }));
     setColumns(updated);
   };
 
-  // NEW: Check if all are currently selected
   const allSelected = useMemo(() => columns.length > 0 && columns.every(c => c.isSelected), [columns]);
 
   const toggleContinuous = (index: number) => {
@@ -208,6 +211,54 @@ export const DataGateway: React.FC<Props> = ({ onAnalyze }) => {
     }
   };
 
+  // --- NEW: Sparkline Generator ---
+  const renderPreview = (col: ColumnProfile) => {
+    const isString = col.type === 'String';
+    
+    if (isString) {
+      // Calculate top 10 string frequencies
+      const counts: Record<string, number> = {};
+      rawData.forEach(row => {
+        const val = String(row[col.name] ?? 'NaN');
+        counts[val] = (counts[val] || 0) + 1;
+      });
+      const data = Object.entries(counts)
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 10);
+        
+      return (
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ top: 5, right: 5, bottom: 5, left: 5 }}>
+            <Tooltip contentStyle={{ fontSize: '12px', borderRadius: '8px' }} cursor={{ fill: '#f1f5f9' }} />
+            <Bar dataKey="count" fill="#93c5fd" radius={[4, 4, 0, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      );
+    } else {
+      // Safely Downsample massive datasets to ~200 points for the browser
+      const isDate = col.type === 'Date';
+      const stride = Math.max(1, Math.floor(rawData.length / 200)); 
+      
+      const data = rawData.filter((_, i) => i % stride === 0).map((row, i) => {
+        let val = row[col.name];
+        if (val === null || val === undefined) return { index: i, value: null };
+        if (isDate) val = new Date(val).getTime();
+        return { index: i, value: Number(val) };
+      });
+
+      return (
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={data} margin={{ top: 5, right: 5, bottom: 5, left: 5 }}>
+            <Tooltip contentStyle={{ fontSize: '12px', borderRadius: '8px' }} labelFormatter={() => ''} />
+            <YAxis domain={['auto', 'auto']} hide />
+            <Line type="monotone" dataKey="value" stroke="#3b82f6" strokeWidth={2} dot={false} isAnimationActive={false} connectNulls />
+          </LineChart>
+        </ResponsiveContainer>
+      );
+    }
+  };
+
   return (
     <div className="p-8 max-w-6xl mx-auto font-sans text-gray-800">
       
@@ -220,7 +271,6 @@ export const DataGateway: React.FC<Props> = ({ onAnalyze }) => {
 
       {file && (
         <div className="mt-8 animate-fade-in-up">
-          {/* CHANGED: Timeseries Type Section */}
           <div className="mb-6 p-4 bg-white rounded border shadow-sm">
             <h3 className="font-bold text-gray-700 mb-2">Timeseries Type</h3>
             <div className="flex gap-6">
@@ -236,7 +286,6 @@ export const DataGateway: React.FC<Props> = ({ onAnalyze }) => {
           <div className="bg-white rounded-lg border shadow-sm overflow-hidden mb-8">
             <div className="bg-gray-100 px-6 py-3 border-b font-bold text-gray-700 grid grid-cols-12 gap-4 text-sm items-center">
               
-              {/* CHANGED: "Use (All X)?" Checkbox Header */}
               <div className="col-span-1 text-center flex flex-col items-center justify-center">
                 <span className="mb-1">Use?</span>
                 <div className="flex items-center gap-1">
@@ -255,36 +304,80 @@ export const DataGateway: React.FC<Props> = ({ onAnalyze }) => {
               <div className="col-span-6">Summary Statistics</div>
             </div>
 
-            <div className="divide-y divide-gray-100 max-h-[500px] overflow-y-auto">
+            <div className="flex flex-col max-h-[500px] overflow-y-auto">
               {columns.map((col, idx) => (
-                <div key={col.name} className={`grid grid-cols-12 gap-4 px-6 py-3 items-center hover:bg-blue-50 transition-colors ${!col.isSelected ? 'opacity-50 grayscale' : ''}`}>
-                  <div className="col-span-1 text-center"><input type="checkbox" checked={col.isSelected} onChange={() => toggleColumn(idx)} className="w-5 h-5 text-blue-600 rounded cursor-pointer"/></div>
-                  <div className="col-span-3 font-medium text-gray-800 truncate" title={col.name}>{col.name}</div>
-                  <div className="col-span-2"><select value={col.type} onChange={(e) => handleTypeChange(idx, e.target.value as DataType)} className="w-full border-gray-300 rounded text-sm py-1 px-2 bg-gray-50"><option value="Float">Float</option><option value="Integer">Integer</option><option value="String">String</option><option value="Date">Date</option></select></div>
-                  
-                  <div className="col-span-6 text-sm text-gray-600 flex flex-wrap gap-3 items-center">
-                    {col.stats.nanCount > 0 && <span className="bg-red-100 text-red-700 px-2 py-0.5 rounded text-xs font-bold">{col.stats.nanCount} NaNs</span>}
-                    {(col.type === 'Float' || col.type === 'Integer') && (<><span className="bg-blue-100 text-blue-800 px-2 py-0.5 rounded text-xs">Min: <b>{col.stats.min}</b></span><span className="bg-green-100 text-green-800 px-2 py-0.5 rounded text-xs">Mean: <b>{col.stats.mean}</b></span><span className="bg-gray-100 text-gray-800 px-2 py-0.5 rounded text-xs">Max: <b>{col.stats.max}</b></span></>)}
+                <div key={col.name} className="flex flex-col border-b border-gray-100 last:border-0">
+                  <div className={`grid grid-cols-12 gap-4 px-6 py-3 items-center hover:bg-blue-50 transition-colors ${!col.isSelected ? 'opacity-50 grayscale' : ''}`}>
+                    <div className="col-span-1 text-center">
+                      <input type="checkbox" checked={col.isSelected} onChange={() => toggleColumn(idx)} className="w-5 h-5 text-blue-600 rounded cursor-pointer"/>
+                    </div>
                     
-                    {col.type === 'Date' && (
-                      <>
-                        <span className="text-xs text-gray-500">{col.stats.min} to {col.stats.max}</span>
-                        <span className="bg-purple-100 text-purple-800 px-2 py-0.5 rounded text-xs font-bold">{col.stats.cadence}</span>
-                        {col.stats.isContinuous ? (
-                          <span className="bg-green-100 text-green-700 px-2 py-0.5 rounded text-xs font-bold border border-green-200">Continuous ✓</span>
-                        ) : (
-                          <>
-                             <span className="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-xs font-bold border border-yellow-200">⚠ {col.stats.gapCount} Gaps</span>
-                             <label className="flex items-center gap-1 cursor-pointer bg-blue-50 px-2 py-0.5 rounded border border-blue-200 hover:bg-blue-100 transition-colors">
-                                <input type="checkbox" checked={col.makeContinuous} onChange={() => toggleContinuous(idx)} className="w-4 h-4 text-blue-600 rounded" />
-                                <span className="text-xs font-bold text-blue-700">Make Continuous?</span>
-                             </label>
-                          </>
-                        )}
-                      </>
-                    )}
-                    {col.type === 'String' && <span className="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-xs">Unique: <b>{col.stats.unique}</b></span>}
+                    {/* Variable Name + Preview Toggle Icon */}
+                    <div className="col-span-3 font-medium text-gray-800 flex items-center gap-2 truncate" title={col.name}>
+                      <span className="truncate">{col.name}</span>
+                      <button 
+                        onClick={() => setPreviewCol(previewCol === col.name ? null : col.name)} 
+                        className={`p-1 rounded transition-colors focus:outline-none ${previewCol === col.name ? 'text-blue-600 bg-blue-100' : 'text-gray-400 hover:text-blue-600 hover:bg-blue-50'}`}
+                        title="Toggle Data Preview"
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                        </svg>
+                      </button>
+                    </div>
+
+                    <div className="col-span-2">
+                      <select value={col.type} onChange={(e) => handleTypeChange(idx, e.target.value as DataType)} className="w-full border-gray-300 rounded text-sm py-1 px-2 bg-gray-50">
+                        <option value="Float">Float</option>
+                        <option value="Integer">Integer</option>
+                        <option value="String">String</option>
+                        <option value="Date">Date</option>
+                      </select>
+                    </div>
+                    
+                    <div className="col-span-6 text-sm text-gray-600 flex flex-wrap gap-3 items-center">
+                      {col.stats.nanCount > 0 && <span className="bg-red-100 text-red-700 px-2 py-0.5 rounded text-xs font-bold">{col.stats.nanCount} NaNs</span>}
+                      {(col.type === 'Float' || col.type === 'Integer') && (<><span className="bg-blue-100 text-blue-800 px-2 py-0.5 rounded text-xs">Min: <b>{col.stats.min}</b></span><span className="bg-green-100 text-green-800 px-2 py-0.5 rounded text-xs">Mean: <b>{col.stats.mean}</b></span><span className="bg-gray-100 text-gray-800 px-2 py-0.5 rounded text-xs">Max: <b>{col.stats.max}</b></span></>)}
+                      
+                      {col.type === 'Date' && (
+                        <>
+                          <span className="text-xs text-gray-500">{col.stats.min} to {col.stats.max}</span>
+                          <span className="bg-purple-100 text-purple-800 px-2 py-0.5 rounded text-xs font-bold">{col.stats.cadence}</span>
+                          {col.stats.isContinuous ? (
+                            <span className="bg-green-100 text-green-700 px-2 py-0.5 rounded text-xs font-bold border border-green-200">Continuous ✓</span>
+                          ) : (
+                            <>
+                               <span className="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-xs font-bold border border-yellow-200">⚠ {col.stats.gapCount} Gaps</span>
+                               <label className="flex items-center gap-1 cursor-pointer bg-blue-50 px-2 py-0.5 rounded border border-blue-200 hover:bg-blue-100 transition-colors">
+                                  <input type="checkbox" checked={col.makeContinuous} onChange={() => toggleContinuous(idx)} className="w-4 h-4 text-blue-600 rounded" />
+                                  <span className="text-xs font-bold text-blue-700">Make Continuous?</span>
+                               </label>
+                            </>
+                          )}
+                        </>
+                      )}
+                      {col.type === 'String' && <span className="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-xs">Unique: <b>{col.stats.unique}</b></span>}
+                    </div>
                   </div>
+
+                  {/* SPARKLINE PREVIEW AREA */}
+                  {previewCol === col.name && (
+                    <div className="bg-slate-50 border-t border-gray-100 p-4 shadow-inner animate-fade-in">
+                      <div className="flex justify-between items-center mb-2">
+                        <h5 className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+                          Data Distribution Preview 
+                          <span className="normal-case font-normal ml-2 text-gray-400">
+                            ({col.type === 'String' ? 'Top Frequencies' : 'Downsampled Signal'})
+                          </span>
+                        </h5>
+                      </div>
+                      <div className="h-28 w-full bg-white border rounded p-2">
+                        {renderPreview(col)}
+                      </div>
+                    </div>
+                  )}
+
                 </div>
               ))}
             </div>
