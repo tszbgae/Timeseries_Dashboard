@@ -4,6 +4,7 @@ frontend/node_modules
 build/
 venv/
 env/
+example_timeseries/target
 __pycache__/
 *.pyc
 

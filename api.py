@@ -58,8 +58,9 @@ def analyze_data():
         file = request.files['file']
         options = json.loads(request.form.get('options', '{}'))
         selected_columns = options.get('selectedColumns', [])
-        tsmode = options.get('mode')
-        print(tsmode)
+        
+        # Get missing data strategy
+        nan_strategy = options.get('nanStrategy', 'drop')
 
         # 1. LOAD FULL DATAFRAME
         df = pd.read_csv(file)
@@ -69,55 +70,60 @@ def analyze_data():
             existing_cols = [c for c in selected_columns if c in df.columns]
             df = df[existing_cols]
 
+        # --- THE FIX: HANDLE JAGGED ARRAYS / NaNs ---
+        if nan_strategy == 'drop':
+            df = df.dropna()
+            # Failsafe if varying lengths wipe out the whole dataset
+            if df.empty:
+                return jsonify({"error": "All rows were dropped because of mismatched lengths. Try selecting 'Fill' or 'Keep NaNs' below!"}), 400
+        elif nan_strategy == 'fill':
+            df = df.ffill().bfill()
+            num_cols = df.select_dtypes(include=['number']).columns
+            df[num_cols] = df[num_cols].fillna(0)
+            df = df.fillna("")
+        elif nan_strategy == 'keep':
+            # Do nothing! pd.notnull(df) where() clause below turns NaNs to Nones for JSON.
+            pass
+        # --------------------------------------------
+
         # 2. DATE PARSING
-        # We must identify the date column to exclude it from Ordinal Encoding
         date_col_name = None
         for col in df.columns:
             if df[col].dtype == 'object':
                 try:
-                    # Check if it looks like a date
                     pd.to_datetime(df[col], errors='raise')
                     df[col] = pd.to_datetime(df[col])
                     date_col_name = col
                 except:
-                    pass # Not a date
+                    pass 
 
-        # 3. ORDINAL ENCODING (The new requirement)
-        # We track mappings to send to frontend: {'City': {'New York': 0, 'Chicago': 1}}
+        # 3. ORDINAL ENCODING
         encoding_map = {}
-        
         for col in df.columns:
-            # If it's a string (object) and NOT the date column
             if df[col].dtype == 'object' and col != date_col_name:
-                # Convert to category and then to codes (0, 1, 2...)
                 df[col] = df[col].astype('category')
-                
-                # Save the mapping (Category Name -> Integer)
                 mapping = dict(enumerate(df[col].cat.categories))
-                # Flip it to be { "Name": 0 } for easier lookup if needed
                 encoding_map[col] = {v: k for k, v in mapping.items()}
-                
-                # Apply the encoding
                 df[col] = df[col].cat.codes
 
-        # 4. PREPARE FULL DATA (For "Other Analysis")
-        # Handle NaNs and Dates for JSON
+        # 4. PREPARE FULL DATA
         full_df = df.copy()
         if date_col_name:
             full_df[date_col_name] = full_df[date_col_name].dt.strftime('%Y-%m-%d')
+        
+        # Convert Remaining NaNs to None for JSON serialization
         full_df = full_df.where(pd.notnull(full_df), None)
         full_data_json = full_df.to_dict(orient='records')
 
         # 5. PREPARE DOWNSAMPLED DATA (For Graphing)
         if len(df) > 2000:
-            print(f"Downsampling from {len(df)} to 2000 points...")
             df_down = smart_downsample(df, target_points=2000)
         else:
             df_down = df
 
-        # Final cleanup for downsampled version
         if date_col_name and date_col_name in df_down:
              df_down[date_col_name] = df_down[date_col_name].dt.strftime('%Y-%m-%d')
+             
         df_down = df_down.where(pd.notnull(df_down), None)
         downsampled_json = df_down.to_dict(orient='records')
 
@@ -125,9 +131,9 @@ def analyze_data():
         return jsonify({
             "status": "success",
             "columns": list(df.columns),
-            "data": downsampled_json,      # Small DF (Graphing)
-            "full_data": full_data_json,   # Big DF (Analysis)
-            "mappings": encoding_map,      # Reference for what 0,1,2 mean
+            "data": downsampled_json,      
+            "full_data": full_data_json,   
+            "mappings": encoding_map,      
             "rows": len(full_df)
         })
 
